@@ -1,6 +1,6 @@
 # Guia comentado do código — EstoqueJá
 
-> Este documento acompanha os comentários inseridos nos arquivos-fonte. O objetivo é explicar não só **o que** cada bloco faz, mas também **por que** a solução foi escolhida e quais alternativas foram consideradas. Os comentários não alteram a lógica executada.
+> Este documento acompanha os comentários inseridos nos arquivos-fonte. O objetivo é explicar não só **o que** cada bloco faz, mas também **por que** a solução foi escolhida e quais alternativas foram consideradas. 
 
 ## 1. Visão geral da arquitetura
 
