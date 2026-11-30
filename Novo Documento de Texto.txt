@@ -1,6 +1,0 @@
-SC_a.tz4m8-M,MU
-
-postgresql://postgres.eadvhdjnlqitveganicb:SC_a.tz4m8-M,MU@aws-1-us-west-2.pooler.supabase.com:5432/postgres
-
-login: teste
-senha: teste1234.
