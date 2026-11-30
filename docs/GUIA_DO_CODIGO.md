@@ -269,22 +269,3 @@ As classes são preferidas a estilos inline para manter apresentação separada 
 6. Nunca comite `.env`, `DATABASE_URL`, senha do banco ou `SESSION_SECRET`.
 7. `schema.sql` cria uma estrutura nova; alterações em banco já populado devem ser feitas com migrações controladas, não executando scripts destrutivos sem backup.
 
-## 10. Como verificar depois da documentação
-
-Na pasta do projeto:
-
-```bash
-npm install
-node --check src/server.js
-node --check src/db.js
-node --check src/middleware/auth.js
-node --check src/routes/auth.js
-node --check src/routes/dashboard.js
-node --check src/routes/categories.js
-node --check src/routes/products.js
-node --check src/routes/movements.js
-node --check public/app.js
-npm start
-```
-
-Os comentários não devem alterar comportamento. Faça também os testes no ambiente de homologação/Render: login, CRUD de categoria/produto, filtro de estoque baixo, entrada, saída, saída acima do saldo (400), categoria vinculada (409) e histórico individual.
