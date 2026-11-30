@@ -1,21 +1,47 @@
+// Router isola o CRUD de produtos das rotas de autenticação e movimentação.
 const express = require("express");
 const pool = require("../db");
 const { requireRole } = require("../middleware/auth");
 const router = express.Router();
+
+/**
+ * Normaliza campos de texto recebidos da API.
+ * Retorna undefined quando o campo não veio, null quando veio vazio e texto
+ * limitado ao tamanho permitido nos demais casos. Essa distinção ajuda PUT
+ * a preservar campos omitidos e limpar campos explicitamente enviados vazios.
+ */
 
 const asText = (value, max = 160) => {
   if (value === undefined) return undefined;
   const text = String(value ?? "").trim();
   return text ? text.slice(0, max) : null;
 };
+/**
+ * Converte preço para número e rejeita NaN, Infinity e valores negativos.
+ * O backend repete a validação do formulário porque chamadas HTTP podem vir
+ * de Insomnia/Postman ou de qualquer cliente, não apenas da interface.
+ */
+
 const asMoney = (value) => {
   const number = Number(value);
   return Number.isFinite(number) && number >= 0 ? number : null;
 };
+/**
+ * Aceita somente quantidades inteiras não negativas; estoque fracionado não
+ * faz parte das regras deste projeto (unidade, metro/rolo são contagens usadas
+ * como saldo inteiro na versão atual).
+ */
+
 const asInteger = (value) => {
   const number = Number(value);
   return Number.isInteger(number) && number >= 0 ? number : null;
 };
+
+/**
+ * Adiciona aliases em português ao registro PostgreSQL.
+ * As colunas internas seguem nomes SQL em inglês, mas a API disponibiliza
+ * campos alinhados ao enunciado acadêmico. A cópia evita alterar a linha original.
+ */
 
 function normalizeProduct(row) {
   return {
@@ -29,6 +55,13 @@ function normalizeProduct(row) {
     estoque_minimo: row.minimum_quantity
   };
 }
+
+/**
+ * Resolve a categoria enviada na criação/edição de produto.
+ * Aceita ID existente ou nome. Quando recebe nome, cria a categoria se ainda
+ * não existir. Recebe um client de transação para que categoria e produto
+ * sejam confirmados ou desfeitos juntos.
+ */
 
 async function resolveCategoryId(client, body) {
   const suppliedId = body.category_id ?? body.categoria_id;
@@ -48,6 +81,9 @@ async function resolveCategoryId(client, body) {
 }
 
 // GET /api/produtos - lista produtos. Use estoqueBaixo=true para filtrar reposições.
+// GET /api/produtos — lista produtos ativos com filtros opcionais de busca, categoria, tipo e estoque baixo.
+// O limite 500 evita retornar um conjunto ilimitado em uma única resposta.
+
 router.get("/", async (req, res, next) => {
   try {
     const search = String(req.query.busca || req.query.search || "").trim().slice(0, 100);
@@ -77,6 +113,8 @@ router.get("/", async (req, res, next) => {
 });
 
 // GET /api/produtos/:id - consulta um produto.
+// GET /api/produtos/:id — retorna um produto ativo; 400 indica ID inválido e 404 indica ausência.
+
 router.get("/:id", async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -90,6 +128,9 @@ router.get("/:id", async (req, res, next) => {
 });
 
 // POST /api/produtos - cria produto e registra o saldo inicial no histórico.
+// POST /api/produtos — cria produto e, se houver saldo inicial, registra também a entrada no histórico.
+// A transação evita produto cadastrado sem o movimento que explica seu saldo inicial.
+
 router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
   let client;
   try {
@@ -107,7 +148,9 @@ router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
     if (itemType === "equipamento" && quantity > 1) {
       return res.status(400).json({ error: "Equipamentos permanentes devem ser cadastrados individualmente (quantidade máxima 1)." });
     }
-    await client.query("BEGIN");
+    // BEGIN inicia a transação: categoria, produto e movimento inicial são uma única operação lógica.
+    
+await client.query("BEGIN");
     const categoryId = await resolveCategoryId(client, b);
     if (!categoryId) {
       await client.query("ROLLBACK");
@@ -142,6 +185,8 @@ router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
 });
 
 // PUT /api/produtos/:id - atualiza dados. Alterações de saldo viram movimentação de ajuste.
+// PUT /api/produtos/:id — atualiza os dados enviados e mantém os campos omitidos. Mudança de quantidade gera movimento de ajuste.
+
 router.put("/:id", requireRole("admin", "operador"), async (req, res, next) => {
   let client;
   try {
@@ -150,7 +195,9 @@ router.put("/:id", requireRole("admin", "operador"), async (req, res, next) => {
     if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: "ID de produto inválido." });
     const b = req.body || {};
     await client.query("BEGIN");
-    const currentResult = await client.query("SELECT * FROM items WHERE id = $1 AND active = TRUE FOR UPDATE", [id]);
+    // FOR UPDATE bloqueia a linha até COMMIT/ROLLBACK; impede que duas alterações concorrentes leiam o mesmo saldo antigo.
+    
+const currentResult = await client.query("SELECT * FROM items WHERE id = $1 AND active = TRUE FOR UPDATE", [id]);
     if (!currentResult.rowCount) {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Produto não encontrado." });
@@ -191,7 +238,9 @@ router.put("/:id", requireRole("admin", "operador"), async (req, res, next) => {
       b.assigned_to !== undefined || b.responsavel !== undefined ? (asText(b.assigned_to ?? b.responsavel, 120) ?? null) : current.assigned_to,
       ["disponivel", "em_uso", "manutencao", "baixado"].includes(b.status) ? b.status : current.status
     ]);
-    if (quantity !== Number(current.quantity)) {
+    // Não cria movimento artificial se a quantidade não mudou; quando mudou, registra a diferença e os saldos anterior/novo.
+    
+if (quantity !== Number(current.quantity)) {
       await client.query(`
         INSERT INTO movements (item_id, movement_type, quantity, previous_quantity, new_quantity, reason, user_id)
         VALUES ($1, 'ajuste', $2, $3, $4, 'Ajuste de saldo realizado na edição do produto', $5)`,
@@ -209,6 +258,8 @@ router.put("/:id", requireRole("admin", "operador"), async (req, res, next) => {
 });
 
 // DELETE /api/produtos/:id - exclui apenas quando não há movimentações históricas.
+// DELETE /api/produtos/:id — apenas admin pode excluir. A FK das movimentações preserva o histórico e transforma tentativa inválida em 409.
+
 router.delete("/:id", requireRole("admin"), async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -223,6 +274,8 @@ router.delete("/:id", requireRole("admin"), async (req, res, next) => {
 });
 
 // GET /api/produtos/:id/movimentacoes - histórico individual do produto.
+// GET /api/produtos/:id/movimentacoes — mostra a trilha histórica de um produto específico, em ordem cronológica inversa.
+
 router.get("/:id/movimentacoes", async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -239,5 +292,7 @@ router.get("/:id/movimentacoes", async (req, res, next) => {
     res.json({ produto_id: id, movimentacoes: result.rows });
   } catch (err) { next(err); }
 });
+
+// Exporta o roteador para ser montado em /api/produtos no server.js.
 
 module.exports = router;

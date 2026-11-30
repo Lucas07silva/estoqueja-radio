@@ -1,10 +1,23 @@
+// Carrega a URL do banco antes de importar o pool PostgreSQL.
 require("dotenv").config();
+// readline pergunta os dados no terminal sem exigir uma interface web de cadastro inicial.
 const readline = require("readline");
+// bcrypt calcula hash com custo configurável; a senha em texto puro nunca é armazenada no banco.
 const bcrypt = require("bcrypt");
 const pool = require("./db");
 
+// Cria a interface de perguntas no terminal. Esse script é executado manualmente e não fica exposto como endpoint público.
+
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+// Envolve readline em Promise para permitir usar await e manter a sequência de perguntas legível.
+
 const ask = (q) => new Promise((resolve) => rl.question(q, resolve));
+
+/**
+ * Cadastra o primeiro administrador pelo terminal.
+ * A validação ocorre antes do INSERT e bcrypt gera o hash da senha.
+ * ON CONFLICT DO NOTHING evita sobrescrever silenciosamente uma conta existente.
+ */
 
 async function main() {
   const username = (await ask("Login do administrador: ")).trim();
@@ -22,6 +35,8 @@ async function main() {
   );
   console.log("Usuário criado, caso o login ainda não existisse. Se já existia, nenhum dado foi alterado.");
 }
+
+// Captura falhas, define código de saída diferente de zero e fecha readline/pool no finally.
 
 main().catch((err) => {
   console.error("Não foi possível criar o usuário:", err.message);

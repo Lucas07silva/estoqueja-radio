@@ -1,7 +1,20 @@
+// Atalho para document.querySelector: reduz repetição ao selecionar elementos únicos do DOM.
+
 const $ = (selector) => document.querySelector(selector);
+// Estado em memória da interface. Evita consultar o DOM para guardar dados temporários como usuário, listas e IDs em edição.
+
 const state = { user: null, items: [], categories: [], page: "dashboard", editingItemId: null, editingCategoryId: null };
+// Traduz os códigos de perfil recebidos do backend para rótulos compreensíveis na tela.
+
 const labels = { admin: "Administrador", operador: "Operador", consulta: "Consulta" };
 let toastTimer;
+
+/**
+ * Cliente HTTP centralizado da interface.
+ * Usa fetch nativo em vez de adicionar Axios para manter o MVP com menos dependências.
+ * credentials: same-origin envia o cookie da sessão ao backend no mesmo domínio.
+ * Converte JSON, trata 204 sem corpo e transforma respostas HTTP de erro em Error.
+ */
 
 async function api(url, options = {}) {
   const response = await fetch(url, {
@@ -16,6 +29,12 @@ async function api(url, options = {}) {
   }
   return data;
 }
+/**
+ * Exibe feedback temporário no canto da tela.
+ * Reutiliza um único elemento #toast para não criar vários alertas sobrepostos.
+ * O timer anterior é cancelado para que mensagens novas não desapareçam cedo.
+ */
+
 function toast(message, error = false) {
   const el = $("#toast");
   el.textContent = message;
@@ -23,18 +42,31 @@ function toast(message, error = false) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.className = "toast", 3200);
 }
+/**
+ * Escapa caracteres que poderiam virar marcação HTML ao preencher innerHTML.
+ * É usado nas strings vindas do banco/API para reduzir risco de XSS refletido
+ * ou armazenado. Não remover sem substituir por renderização segura via textContent.
+ */
+
 function esc(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+// Formata datas ISO do PostgreSQL para padrão brasileiro, mantendo hora para o histórico de movimentações.
+
 function date(value) {
   return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
 }
+// Alterna a interface para o formulário de login e limpa a senha por segurança.
+
 function showLogin() {
   state.user = null;
   $("#app-shell").classList.add("hidden");
   $("#login-screen").classList.remove("hidden");
   $("#password").value = "";
 }
+// Guarda o usuário autenticado, apresenta o painel e ajusta botões conforme o perfil autorizado.
+// A validação definitiva continua no backend; esconder botões é apenas conveniência visual.
+
 function showApp(user) {
   state.user = user;
   $("#login-screen").classList.add("hidden");
@@ -53,10 +85,13 @@ function showApp(user) {
   }
   loadDashboard();
 }
+// Alterna as seções sem recarregar a página; cada módulo carrega seus dados ao ser aberto.
+
 function goPage(page) {
   state.page = page;
   document.querySelectorAll(".page").forEach(el => el.classList.add("hidden"));
   $(`#page-${page}`).classList.remove("hidden");
+  // Atualiza o destaque visual do botão correspondente à seção aberta.
   document.querySelectorAll(".nav-item").forEach(el => el.classList.toggle("active", el.dataset.page === page));
   const title = { dashboard: "Visão geral", items: "Itens e patrimônio", movements: "Movimentações", categories: "Categorias" }[page];
   $("#page-title").textContent = title;
@@ -65,13 +100,19 @@ function goPage(page) {
   if (page === "movements") loadMovements();
   if (page === "categories") loadCategories();
 }
+// Retorna o selo visual de estoque baixo comparando saldo atual com estoque mínimo.
+
 function stockBadge(item) {
   if (Number(item.quantity) <= Number(item.minimum_quantity)) return '<span class="badge amber">Estoque baixo</span>';
   return '<span class="badge green">Normal</span>';
 }
+// Padroniza a identificação de consumível e equipamento nas tabelas.
+
 function typeBadge(type) {
   return type === "equipamento" ? '<span class="badge blue">Equipamento</span>' : '<span class="badge gray">Consumível</span>';
 }
+// Traduz os tipos de movimentação para selos coloridos; esc() protege o texto de fallback.
+
 function movementBadge(type) {
   const map = {
     entrada: '<span class="badge green">Entrada</span>',
@@ -80,6 +121,12 @@ function movementBadge(type) {
   };
   return map[type] || esc(type);
 }
+/**
+ * Busca o resumo do dashboard e atualiza indicadores, alerta de estoque e atividade recente.
+ * As tabelas/linhas são geradas a partir dos dados da API; textos dinâmicos passam por esc().
+ * O try/catch mantém a interface ativa e mostra feedback se a API estiver indisponível.
+ */
+
 async function loadDashboard() {
   try {
     const data = await api("/api/dashboard");
@@ -97,6 +144,12 @@ async function loadDashboard() {
       <span class="activity-qty ${m.movement_type === "saida" ? "out" : ""}">${m.movement_type === "saida" ? "−" : m.movement_type === "entrada" ? "+" : "="}${m.quantity}</span></div>`).join("") : '<div class="empty-state">As movimentações aparecerão aqui.</div>';
   } catch (err) { toast(err.message, true); }
 }
+/**
+ * Consulta e desenha a listagem de produtos.
+ * URLSearchParams codifica filtros sem concatenar parâmetros manualmente.
+ * Depois de recriar a tabela, registra os eventos dos botões que acabaram de entrar no DOM.
+ */
+
 async function loadItems() {
   try {
     const params = new URLSearchParams({ busca: $("#item-search").value, tipo: $("#item-type-filter").value });
@@ -112,6 +165,8 @@ async function loadItems() {
     if (state.user.role === "consulta") document.querySelectorAll(".item-move").forEach(btn => btn.classList.add("hidden"));
   } catch (err) { toast(err.message, true); }
 }
+// Busca o histórico geral e renderiza data, produto, tipo, saldo anterior/atual e responsável.
+
 async function loadMovements() {
   try {
     const data = await api("/api/movimentacoes");
@@ -121,6 +176,12 @@ async function loadMovements() {
       </tbody></table>` : '<div class="empty-state">Nenhuma movimentação registrada.</div>';
   } catch (err) { toast(err.message, true); }
 }
+/**
+ * Abre o formulário de produto para criação ou edição.
+ * O mesmo formulário reduz duplicação visual: item=null significa criação;
+ * quando recebe registro, preenche os campos e guarda o ID para escolher POST ou PUT.
+ */
+
 async function openItemDialog(item = null) {
   if (!["admin", "operador"].includes(state.user.role)) return toast("Seu perfil não pode cadastrar/editar itens.", true);
   state.editingItemId = item ? item.id : null;
@@ -142,6 +203,11 @@ async function openItemDialog(item = null) {
   await refreshCategoryOptions();
   $("#item-dialog").showModal();
 }
+/**
+ * Carrega produtos para o seletor e abre o modal de entrada/saída.
+ * A lista vem da API para que o usuário escolha um ID válido e visualize o saldo atual.
+ */
+
 async function openMovement(itemId = null) {
   if (!["admin", "operador"].includes(state.user.role)) return toast("Seu perfil não pode movimentar o estoque.", true);
   try {
@@ -159,17 +225,26 @@ async function openMovement(itemId = null) {
     $("#movement-dialog").showModal();
   } catch (err) { toast(err.message, true); }
 }
+// Confirma a ação e chama DELETE; atualiza lista e dashboard para refletir o resultado do banco.
+
 async function deactivateItem(id) {
   if (!confirm("Excluir este produto? Produtos com movimentações vinculadas não podem ser excluídos.")) return;
   try { await api(`/api/produtos/${id}`, { method: "DELETE" }); toast("Produto excluído."); await loadItems(); await loadDashboard(); }
   catch (err) { toast(err.message, true); }
 }
 
+// Atualiza a lista local e o datalist do formulário de produto, evitando categorias digitadas sem referência.
+
 async function refreshCategoryOptions() {
   const data = await api("/api/categorias");
   state.categories = data.categorias;
   $("#category-options").innerHTML = state.categories.map(category => `<option value="${esc(category.name)}"></option>`).join("");
 }
+
+/**
+ * Carrega categorias e sua contagem de produtos vinculados.
+ * Renderiza ações somente quando o perfil pode usá-las; a API também confere as permissões.
+ */
 
 async function loadCategories() {
   try {
@@ -184,6 +259,8 @@ async function loadCategories() {
   } catch (err) { toast(err.message, true); }
 }
 
+// Reutiliza o modal para criar/editar categoria e registra o ID quando a operação é uma edição.
+
 function openCategoryDialog(category = null) {
   if (!["admin", "operador"].includes(state.user.role)) return toast("Seu perfil não pode gerenciar categorias.", true);
   state.editingCategoryId = category ? category.id : null;
@@ -194,11 +271,15 @@ function openCategoryDialog(category = null) {
   $("#category-dialog").showModal();
 }
 
+// Solicita confirmação, chama DELETE e recarrega a tabela; se houver produtos vinculados, a API responde 409.
+
 async function deleteCategory(id) {
   if (!confirm("Excluir esta categoria? Ela não pode possuir produtos vinculados.")) return;
   try { await api(`/api/categorias/${id}`, { method: "DELETE" }); toast("Categoria excluída."); await loadCategories(); }
   catch (err) { toast(err.message, true); }
 }
+// SUBMIT do login: impede recarga completa, envia credenciais em JSON e abre o painel quando recebe 200.
+
 $("#login-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("#login-error").textContent = "";
@@ -207,18 +288,31 @@ $("#login-form").addEventListener("submit", async (event) => {
     showApp(data.user);
   } catch (err) { $("#login-error").textContent = err.message; }
 });
+// Clique em sair: tenta destruir a sessão no servidor e volta ao formulário mesmo se a chamada falhar.
+
 $("#logout-btn").addEventListener("click", async () => {
   try { await api("/api/auth/logout", { method: "POST" }); } catch {}
   showLogin();
 });
+// Clique em cada item do menu: data-page informa qual função de navegação deve ser aberta.
 document.querySelectorAll(".nav-item").forEach(btn => btn.addEventListener("click", () => goPage(btn.dataset.page)));
+// Links contextuais do dashboard usam data-goto para abrir a seção correspondente.
 document.querySelectorAll("[data-goto]").forEach(btn => btn.addEventListener("click", () => goPage(btn.dataset.goto)));
+// Botões de criação rápida abrem o modal compartilhado de cadastro de produto.
+// Botão de ação rápida no cabeçalho: abre o mesmo modal utilizado pela página de produtos.
 $("#quick-add").addEventListener("click", () => openItemDialog());
+// Botão da página de produtos: reaproveita openItemDialog() para não duplicar formulário.
 $("#add-item").addEventListener("click", () => openItemDialog());
+// Abre modal de entrada/saída sem pré-selecionar um produto.
 $("#add-movement").addEventListener("click", () => openMovement());
+// Abre formulário reutilizável de categoria no modo de criação.
 $("#add-category").addEventListener("click", () => openCategoryDialog());
+// A busca usa debounce de 250 ms para equilibrar resposta rápida e menor número de requisições.
 $("#item-search").addEventListener("input", debounce(loadItems, 250));
+// Ao trocar o tipo de item, consulta novamente o endpoint com o filtro atualizado.
 $("#item-type-filter").addEventListener("change", loadItems);
+// Atualiza rótulo, valor mínimo e instrução conforme a operação escolhida no modal.
+
 $("#movement-type").addEventListener("change", () => {
   const adjustment = $("#movement-type").value === "ajuste";
   $("#movement-quantity-label").textContent = adjustment ? "Novo saldo *" : "Quantidade *";
@@ -226,7 +320,10 @@ $("#movement-type").addEventListener("change", () => {
   $("#movement-quantity").value = adjustment ? "0" : "1";
   $("#movement-help").textContent = adjustment ? "No ajuste, informe o saldo final correto após conferência física." : "As movimentações ficam registradas no histórico.";
 });
+// Todos os botões com data-close fecham o dialog identificado no atributo, evitando um listener por modal.
 document.querySelectorAll("[data-close]").forEach(btn => btn.addEventListener("click", () => $(`#${btn.dataset.close}`).close()));
+
+// SUBMIT do produto: converte números, escolhe POST/PUT conforme estado.editingItemId e atualiza a interface.
 
 $("#item-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -245,6 +342,8 @@ $("#item-form").addEventListener("submit", async (event) => {
     await loadItems(); await loadDashboard();
   } catch (err) { toast(err.message, true); }
 });
+// SUBMIT da categoria: usa POST para novo cadastro e PUT para edição, sem duplicar formulários.
+
 $("#category-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const payload = Object.fromEntries(new FormData(event.currentTarget).entries());
@@ -258,6 +357,8 @@ $("#category-form").addEventListener("submit", async (event) => {
     await loadCategories();
   } catch (err) { toast(err.message, true); }
 });
+
+// SUBMIT da movimentação: converte IDs/quantidades e envia os nomes de campos aceitos pela API.
 
 $("#movement-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -275,14 +376,23 @@ $("#movement-form").addEventListener("submit", async (event) => {
     await loadItems(); await loadMovements(); await loadDashboard();
   } catch (err) { toast(err.message, true); }
 });
+/**
+ * Adia uma função até que o usuário pare de gerar eventos pelo intervalo informado.
+ * Aplicado à busca para não enviar uma requisição ao servidor a cada tecla digitada.
+ */
+
 function debounce(fn, delay) {
   let timer;
   return (...args) => { clearTimeout(timer); timer = setTimeout(() => fn(...args), delay); };
 }
+// Inicialização: consulta /me para restaurar a sessão existente ou mostra o login se não houver usuário autenticado.
+
 async function init() {
   try {
     const data = await api("/api/auth/me");
     showApp(data.user);
   } catch { showLogin(); }
 }
+// Dispara a inicialização depois que o arquivo app.js é carregado no final do body.
+
 init();

@@ -1,5 +1,10 @@
+# Dependências instaladas pelo npm; podem ser reconstruídas em cada ambiente.
 node_modules/
+
+# Segredos locais; somente o .env.example deve ser versionado.
 .env
+
+# Arquivos auxiliares/gerados localmente.
 npm-debug.log*
 .DS_Store
 coverage/

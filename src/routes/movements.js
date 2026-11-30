@@ -1,9 +1,12 @@
+// Router específico para o histórico de entradas e saídas.
 const express = require("express");
 const pool = require("../db");
 const { requireRole } = require("../middleware/auth");
 const router = express.Router();
 
 // GET /api/movimentacoes - lista o histórico, com filtros opcionais por produto e tipo.
+// GET /api/movimentacoes — consulta histórico geral; filtros opcionais permitem localizar por produto ou tipo.
+
 router.get("/", async (req, res, next) => {
   try {
     const productId = req.query.produto ? Number(req.query.produto) : null;
@@ -32,10 +35,15 @@ router.get("/", async (req, res, next) => {
 });
 
 // POST /api/movimentacoes - atualiza o saldo e registra o histórico atomicamente.
+// POST /api/movimentacoes — registra entrada/saída e atualiza saldo em uma única transação.
+// A transação é essencial: não pode existir saldo alterado sem histórico, nem histórico sem saldo correspondente.
+
 router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
   let client;
   try {
-    client = await pool.connect();
+    // Reserva uma conexão específica do pool; transações precisam executar todos os comandos no mesmo client.
+    
+client = await pool.connect();
     const body = req.body || {};
     const productId = Number(body.produto_id ?? body.item_id);
     const quantity = Number(body.quantidade ?? body.quantity);
@@ -47,8 +55,12 @@ router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
         !["entrada", "saida"].includes(type) || !reason || Number.isNaN(date.getTime())) {
       return res.status(400).json({ error: "Informe produto_id, tipo (entrada/saida), quantidade inteira positiva, motivo e data válida." });
     }
-    await client.query("BEGIN");
-    const product = await client.query("SELECT * FROM items WHERE id=$1 AND active=TRUE FOR UPDATE", [productId]);
+    // Inicia a transação antes de ler o produto para que bloqueio, cálculo, atualização e histórico sejam atômicos.
+    
+await client.query("BEGIN");
+    // FOR UPDATE bloqueia o registro durante o cálculo do saldo: protege contra saídas simultâneas excederem o estoque.
+    
+const product = await client.query("SELECT * FROM items WHERE id=$1 AND active=TRUE FOR UPDATE", [productId]);
     if (!product.rowCount) {
       await client.query("ROLLBACK");
       return res.status(404).json({ error: "Produto não encontrado." });
@@ -59,7 +71,9 @@ router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
       return res.status(400).json({ error: "Equipamentos permanentes são movimentados individualmente, uma unidade por vez." });
     }
     const previous = Number(current.quantity);
-    const nextQuantity = type === "entrada" ? previous + quantity : previous - quantity;
+    // Calcula o saldo novo em memória após validar tipo e quantidade. A saída será recusada se produzir valor negativo.
+    
+const nextQuantity = type === "entrada" ? previous + quantity : previous - quantity;
     if (nextQuantity < 0) {
       await client.query("ROLLBACK");
       return res.status(400).json({ error: "Estoque insuficiente. A saída não pode deixar o saldo negativo." });
@@ -76,12 +90,18 @@ router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
       const isOut = type === "saida";
       await client.query("UPDATE items SET status=$1, assigned_to=$2 WHERE id=$3", [isOut ? "em_uso" : "disponivel", isOut ? responsible : null, productId]);
     }
-    await client.query("COMMIT");
+    // COMMIT confirma saldo e histórico juntos; somente depois enviamos status 201 ao cliente.
+    
+await client.query("COMMIT");
     res.status(201).json({ mensagem: "Movimentação registrada e estoque atualizado.", movimentacao: inserted.rows[0] });
   } catch (err) {
     await client.query("ROLLBACK").catch(() => {});
     next(err);
-  } finally { client?.release(); }
+  // finally sempre devolve a conexão ao pool, inclusive em retornos antecipados e exceções.
+  
+} finally { client?.release(); }
 });
+
+// O server.js monta esse roteador sob /api/movimentacoes.
 
 module.exports = router;

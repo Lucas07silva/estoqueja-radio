@@ -1,11 +1,17 @@
+// O roteador do dashboard fica separado para manter o server.js pequeno e facilitar manutenção.
 const express = require("express");
 const pool = require("../db");
 const router = express.Router();
 
 // GET /api/dashboard - consolida indicadores usados pela tela inicial.
+// GET /api/dashboard — fornece os três conjuntos de dados consumidos pela tela inicial.
+// Promise.all executa as consultas independentes em paralelo, diminuindo a espera total.
+
 router.get("/", async (req, res, next) => {
   try {
-    const [summary, lowStock, recent] = await Promise.all([
+    // Se qualquer consulta falhar, o catch encaminha o erro ao middleware central.
+    
+const [summary, lowStock, recent] = await Promise.all([
       pool.query(`
         SELECT
           COUNT(*) FILTER (WHERE active = TRUE)::int AS total_items,

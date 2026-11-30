@@ -462,3 +462,9 @@ estoque-radio/
 - Configure cópias de segurança e teste a restauração dos dados.
 - O MVP possui perfis `admin`, `operador` e `consulta`; as permissões podem ser refinadas conforme a necessidade do trabalho.
 - Antes do uso operacional definitivo na rádio, realize testes completos, revise as políticas de acesso e valide o processo de backup/restauração.
+
+## 14. Guia comentado do código
+
+O código-fonte contém comentários explicando as funções, endpoints, blocos da interface e decisões técnicas. Para a explicação arquivo por arquivo, incluindo as 70 `div` do HTML, listeners, estilos e justificativas de arquitetura, consulte [`docs/GUIA_DO_CODIGO.md`](docs/GUIA_DO_CODIGO.md).
+
+O guia também explica por que o projeto usa Express, PostgreSQL, `fetch`, sessões por cookie, SQL parametrizado e transações com `SELECT ... FOR UPDATE`. Os arquivos JSON (`package.json`, `package-lock.json` e coleção Insomnia) não recebem comentários inline porque isso quebraria o formato; suas opções são explicadas no guia ou no README específico do Insomnia.

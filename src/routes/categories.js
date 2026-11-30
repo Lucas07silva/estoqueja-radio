@@ -1,9 +1,12 @@
+// Cada recurso tem seu próprio Express Router, separando responsabilidades e endpoints.
 const express = require("express");
 const pool = require("../db");
 const { requireRole } = require("../middleware/auth");
 const router = express.Router();
 
 // GET /api/categorias - lista categorias e quantidade de produtos vinculados.
+// GET /api/categorias — lista categorias e a contagem de produtos ativos vinculados. LEFT JOIN mantém categorias vazias na resposta.
+
 router.get("/", async (req, res, next) => {
   try {
     const result = await pool.query(`
@@ -16,6 +19,8 @@ router.get("/", async (req, res, next) => {
 });
 
 // GET /api/categorias/:id - consulta uma categoria específica.
+// GET /api/categorias/:id — consulta um único registro; valida o identificador antes de acessar o banco.
+
 router.get("/:id", async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -31,6 +36,8 @@ router.get("/:id", async (req, res, next) => {
 });
 
 // POST /api/categorias - cria uma categoria.
+// POST /api/categorias — cria categoria. Somente admin e operador podem alterar o catálogo.
+
 router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
   try {
     const name = String(req.body.name || req.body.nome || "").trim();
@@ -48,6 +55,8 @@ router.post("/", requireRole("admin", "operador"), async (req, res, next) => {
 });
 
 // PUT /api/categorias/:id - atualiza os dados da categoria.
+// PUT /api/categorias/:id — substitui os campos editáveis da categoria; PUT foi escolhido para representar atualização completa desses campos.
+
 router.put("/:id", requireRole("admin", "operador"), async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -68,6 +77,8 @@ router.put("/:id", requireRole("admin", "operador"), async (req, res, next) => {
 });
 
 // DELETE /api/categorias/:id - impede apagar categorias ainda utilizadas.
+// DELETE /api/categorias/:id — reservado ao administrador. A chave estrangeira impede remover categoria ainda usada por produtos.
+
 router.delete("/:id", requireRole("admin"), async (req, res, next) => {
   try {
     const id = Number(req.params.id);
@@ -80,5 +91,7 @@ router.delete("/:id", requireRole("admin"), async (req, res, next) => {
     next(err);
   }
 });
+
+// Entrega o roteador ao server.js, que o monta sob /api/categorias.
 
 module.exports = router;

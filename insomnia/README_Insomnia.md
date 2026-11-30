@@ -128,3 +128,7 @@ Os scripts de After-response testam o status esperado e armazenam IDs retornados
 ## Correção de compatibilidade
 
 Esta versão corrigida define `dataPropertyOrder` e `environmentPropertyOrder` usando listas no formato esperado pelo Insomnia, evitando valores nulos no metadado de ordenação do ambiente.
+
+## Como entender a coleção
+
+O arquivo `EstoqueJa_Insomnia_Collection.json` é JSON válido e por isso não recebe comentários `//` ou `/* */` dentro dele: comentários tornariam a coleção inválida para importação. Os grupos e variáveis estão explicados aqui e no guia geral `../docs/GUIA_DO_CODIGO.md`.
